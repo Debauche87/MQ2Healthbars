@@ -19,7 +19,14 @@ void HBNameplate::SuppressNameplates(const std::unordered_set<PlayerClient*>& re
             break;
 
         case 1: // SetVisible (bDisplayNameSprite)
-            *(bool*)((uintptr_t)p + 0x13e0) = false;
+            if (p->bDisplayNameSprite)
+            {
+                p->bDisplayNameSprite = false;
+            }
+            else
+            {
+                continue; // EQ already had it off — don't track as ours
+            }
             break;
 
         // Mode 2 (Tint) removed — caused crashes
@@ -37,7 +44,7 @@ void HBNameplate::ClearSuppression(std::unordered_set<int>& suppressedSpawnIDs, 
         {
             PlayerClient* p = GetSpawnByID(id);
             if (p)
-                *(bool*)((uintptr_t)p + 0x13e0) = true;
+                p->bDisplayNameSprite = true;
         }
     }
     // SpaceText restores naturally via BuildNameSprite

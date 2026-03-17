@@ -355,6 +355,10 @@ struct BarEntry
 
 	// Casting
 	CastInfo     castInfo;
+
+	// CC State
+	bool         isMezzed;        // PlayerState & 0x20 (Stunned/Mezzed)
+	bool         ccStateChanged;  // true on frame where mez state transitioned
 };
 
 //----------------------------------------------------------------------------

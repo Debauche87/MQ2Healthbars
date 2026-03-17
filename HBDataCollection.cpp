@@ -295,36 +295,63 @@ void HBDataCollection::PopulateCastInfo(BarEntry& entry, const HealthBarConfig& 
     if (!prof.ShowCastBar)
         return;
 
-    // Remote spawns: use actors IPC data if available
+    // Remote spawns: read cast state directly from pSpawn fields
+    // Server populates ParticleVisualSpellNum via recv opcode 0xCCF6 for all spawns
     if (entry.pSpawn != pLocalPlayer)
     {
-        if (config.global.actors.enabled && config.global.actors.shareCast && entry.pSpawn)
+        int spellId = entry.pSpawn->ParticleVisualSpellNum;
+        if (spellId > 0)
         {
-            std::string key(entry.pSpawn->Name);
-            std::transform(key.begin(), key.end(), key.begin(), ::tolower);
-
-            auto it = remoteData.find(key);
-            if (it != remoteData.end())
+            EQ_Spell* pSpell = GetSpellByID(spellId);
+            if (pSpell && pSpell->CastTime > 0)
             {
-                ULONGLONG age = MQGetTickCount64() - it->second.lastUpdateTime;
-                if (age < (ULONGLONG)config.global.actors.stalenessMs)
-                {
-                    const RemoteCastInfo& rc = it->second.castInfo;
-                    entry.castInfo.isCasting = rc.isCasting;
-                    entry.castInfo.spellId = rc.spellId;
-                    strncpy_s(entry.castInfo.spellName, rc.spellName, _TRUNCATE);
+                auto& tracker = castTrackers[entry.spawnID];
 
-                    if (rc.isCasting && rc.castTimeMs > 0 && rc.castStartTime > 0)
-                    {
-                        ULONGLONG elapsed = MQGetTickCount64() - rc.castStartTime;
-                        entry.castInfo.progress = std::clamp((float)elapsed / (float)rc.castTimeMs, 0.0f, 1.0f);
-                    }
-                    else
-                    {
-                        entry.castInfo.progress = 0.0f;
-                    }
+                // Track new or changed spell
+                if (tracker.spellId != spellId)
+                {
+                    tracker.spellId = spellId;
+                    tracker.startTime = MQGetTickCount64();
+                    tracker.lastProgress = 0.0f;
+                }
+
+                ULONGLONG now = MQGetTickCount64();
+                ULONGLONG elapsed = now - tracker.startTime;
+                float total = (float)pSpell->CastTime;
+
+                entry.castInfo.isCasting = true;
+                entry.castInfo.spellId = spellId;
+                entry.castInfo.progress = std::clamp((float)elapsed / total, 0.0f, 1.0f);
+                strncpy_s(entry.castInfo.spellName, pSpell->Name, _TRUNCATE);
+                tracker.lastProgress = entry.castInfo.progress;
+
+                if (pSpell->Uninterruptable)
+                    entry.castInfo.isUninterruptible = true;
+            }
+        }
+        else
+        {
+            // Not casting — check for interrupt detection
+            auto& tracker = castTrackers[entry.spawnID];
+            if (tracker.spellId > 0 && tracker.lastProgress > 0.01f && tracker.lastProgress < 0.95f)
+            {
+                tracker.wasInterrupted = true;
+                tracker.interruptTimer = 0.5f;
+            }
+            tracker.spellId = 0;
+            tracker.lastProgress = 0.0f;
+
+            if (tracker.wasInterrupted)
+            {
+                tracker.interruptTimer -= 0.016f;
+                if (tracker.interruptTimer <= 0.0f)
+                {
+                    tracker.wasInterrupted = false;
+                    tracker.interruptTimer = 0.0f;
                 }
             }
+            entry.castInfo.wasInterrupted = tracker.wasInterrupted;
+            entry.castInfo.interruptFlashTimer = tracker.interruptTimer;
         }
         return;
     }
@@ -670,6 +697,8 @@ bool HBDataCollection::MakeBarEntry(PlayerClient* pSpawn, BarEntry& out, UnitTyp
     }
     out.pSpawn = pSpawn;
     strncpy_s(out.displayName, pSpawn->DisplayedName, _TRUNCATE);
+    out.isMezzed = (pSpawn->PlayerState & 0x20) != 0;
+    out.ccStateChanged = false;
     renderedBarSpawns.insert(pSpawn);
     return true;
 }
@@ -782,6 +811,8 @@ bool HBDataCollection::MakeBarEntryFromProjection(PlayerClient* pSpawn, BarEntry
     }
     out.pSpawn = pSpawn;
     strncpy_s(out.displayName, pSpawn->DisplayedName, _TRUNCATE);
+    out.isMezzed = (pSpawn->PlayerState & 0x20) != 0;
+    out.ccStateChanged = false;
     renderedBarSpawns.insert(pSpawn);
     return true;
 }

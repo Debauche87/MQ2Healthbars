@@ -535,6 +535,27 @@ void HBImGuiOverlay::Draw(const std::vector<BarEntry>& bars, const HealthBarConf
                     IM_COL32(255, 255, 255, 255), bar.castInfo.spellName);
             }
         }
+
+        // Mez/Stun state overlay
+        if (bar.isMezzed)
+        {
+            float ax, ay;
+            ResolveAnchor(AnchorPoint::Top,
+                bar.screenX, bar.screenY, bar.screenWidth, bar.screenHeight, ax, ay);
+            ax += vpX;
+            ay += vpY - 2.0f; // slightly above the bar
+
+            const char* ccText = "MEZZED";
+            float fs = std::clamp(bar.screenHeight * 1.2f, 10.0f, 16.0f);
+
+            // Pulsing alpha for visibility
+            float pulse = sinf((float)MQGetTickCount64() / 200.0f) * 0.3f + 0.7f;
+            int alpha = (int)(pulse * 255.0f);
+            ImU32 ccColor = IM_COL32(255, 100, 255, alpha); // magenta pulse
+
+            DrawShadowedText(drawList, font, fs, ax, ay - fs,
+                ccColor, ccText);
+        }
     }
 
     // Buff icons
